@@ -195,7 +195,7 @@ export type HistoryVod = {
   terms?: Term[];
 };
 
-/** Thrown before a request that would exceed the client's request budget. */
+/** Thrown before a request that would exceed the request budget. */
 export class BudgetExceeded extends Error {
   constructor() {
     super("request budget exceeded");
@@ -203,17 +203,52 @@ export class BudgetExceeded extends Error {
   }
 }
 
+/**
+ * Bounds the requests that one HTTP request to the Worker sends to ABEMA: at
+ * most `budget` in total (Workers Free allows 50 subrequests per invocation)
+ * and at most `concurrency` in flight. Every tool call answered by that HTTP
+ * request, including each message of a JSON-RPC batch, shares one limiter.
+ */
+export class Limiter {
+  #left: number;
+  #active = 0;
+  readonly #waiting: (() => void)[] = [];
+  readonly #concurrency: number;
+
+  constructor(budget: number, concurrency: number) {
+    this.#left = budget;
+    this.#concurrency = concurrency;
+  }
+
+  get left(): number {
+    return this.#left;
+  }
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.#left <= 0) {
+      throw new BudgetExceeded();
+    }
+    this.#left -= 1;
+    if (this.#active >= this.#concurrency) {
+      await new Promise<void>((resolve) => this.#waiting.push(resolve));
+    }
+    this.#active += 1;
+    try {
+      return await task();
+    } finally {
+      this.#active -= 1;
+      this.#waiting.shift()?.();
+    }
+  }
+}
+
 export class AbemaClient {
   readonly #token: string;
-  #left: number;
+  readonly #limiter: Limiter;
 
-  /**
-   * `budget` caps the requests this client sends, so that one tool call stays
-   * within the Workers subrequest limit (50 on Workers Free).
-   */
-  constructor(token: string, budget = Number.POSITIVE_INFINITY) {
+  constructor(token: string, limiter: Limiter = new Limiter(Number.POSITIVE_INFINITY, 4)) {
     this.#token = token;
-    this.#left = budget;
+    this.#limiter = limiter;
   }
 
   get token(): string {
@@ -221,13 +256,11 @@ export class AbemaClient {
   }
 
   private get<T>(origin: string, path: string): Promise<T> {
-    if (this.#left <= 0) {
-      return Promise.reject(new BudgetExceeded());
-    }
-    this.#left -= 1;
-    return requestJson<T>(`${origin}${path}`, {
-      headers: { ...browserHeaders, authorization: `bearer ${this.#token}` },
-    });
+    return this.#limiter.run(() =>
+      requestJson<T>(`${origin}${path}`, {
+        headers: { ...browserHeaders, authorization: `bearer ${this.#token}` },
+      }),
+    );
   }
 
   /** Series that ABEMA's search finds for `query`, in its order. */
@@ -266,36 +299,47 @@ export class AbemaClient {
     return this.get(API_ORIGIN, `/v1/video/series/${encodeURIComponent(seriesId)}`);
   }
 
-  /** Lists every program of a series, one season at a time. Without `seasonId` only the first season is returned. */
-  async programs(series: Series): Promise<Program[]> {
+  /**
+   * Lists every program of a series, one season at a time (without `seasonId`
+   * only the first season is returned). When the request budget runs out it
+   * returns what it has with `complete: false`.
+   */
+  async programs(series: Series): Promise<{ programs: Program[]; complete: boolean }> {
     const pageSize = 40;
     const seasonIds = series.seasons?.length
       ? series.seasons.map((season) => season.id)
       : [undefined];
     const programs: Program[] = [];
-    for (const seasonId of seasonIds) {
-      for (let offset = 0; ; offset += pageSize) {
-        const query = new URLSearchParams({
-          seriesVersion: series.version,
-          offset: String(offset),
-          order: "seq",
-          limit: String(pageSize),
-        });
-        if (seasonId) {
-          query.set("seasonId", seasonId);
-        }
-        const page = await this.get<{ programs?: Program[] }>(
-          API_ORIGIN,
-          `/v1/video/series/${encodeURIComponent(series.id)}/programs?${query}`,
-        );
-        const batch = page.programs ?? [];
-        programs.push(...batch);
-        if (batch.length < pageSize) {
-          break;
+    try {
+      for (const seasonId of seasonIds) {
+        for (let offset = 0; ; offset += pageSize) {
+          const query = new URLSearchParams({
+            seriesVersion: series.version,
+            offset: String(offset),
+            order: "seq",
+            limit: String(pageSize),
+          });
+          if (seasonId) {
+            query.set("seasonId", seasonId);
+          }
+          const page = await this.get<{ programs?: Program[] }>(
+            API_ORIGIN,
+            `/v1/video/series/${encodeURIComponent(series.id)}/programs?${query}`,
+          );
+          const batch = page.programs ?? [];
+          programs.push(...batch);
+          if (batch.length < pageSize) {
+            break;
+          }
         }
       }
+    } catch (error) {
+      if (error instanceof BudgetExceeded) {
+        return { programs, complete: false };
+      }
+      throw error;
     }
-    return programs;
+    return { programs, complete: true };
   }
 
   async mylist(): Promise<MylistEntry[]> {

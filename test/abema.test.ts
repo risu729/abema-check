@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AbemaClient,
+  Limiter,
   generateApplicationKeySecret,
   seriesIdOf,
   type Series,
@@ -49,10 +50,41 @@ describe("AbemaClient.programs", () => {
       seasons: [{ id: "1-2_s1" }, { id: "1-2_s2" }],
     };
 
-    const programs = await new AbemaClient("token").programs(series);
+    const { programs, complete } = await new AbemaClient("token").programs(series);
 
     expect(programs).toHaveLength(43);
+    expect(complete).toBe(true);
     expect(requested).toStrictEqual(["1-2_s1@0", "1-2_s1@40", "1-2_s2@0"]);
+  });
+
+  it("returns what it has when the budget runs out", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ programs: Array.from({ length: 40 }, (_, index) => ({ id: `p${index}` })) }),
+    );
+    const series: Series = { id: "1-2", title: "Example", version: "7" };
+
+    const result = await new AbemaClient("token", new Limiter(2, 4)).programs(series);
+
+    expect(result.programs).toHaveLength(80);
+    expect(result.complete).toBe(false);
+  });
+});
+
+describe("Limiter", () => {
+  it("keeps at most the given number in flight and refuses past the budget", async () => {
+    const limiter = new Limiter(5, 2);
+    let active = 0;
+    let peak = 0;
+    const task = async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      active -= 1;
+    };
+    const results = await Promise.allSettled(Array.from({ length: 7 }, () => limiter.run(task)));
+    expect(peak).toBe(2);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(5);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(2);
   });
 });
 

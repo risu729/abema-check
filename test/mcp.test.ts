@@ -89,6 +89,7 @@ describe("episodes", () => {
       false,
     );
     expect(isFree({ label: { free: true } }, now)).toBe(true);
+    expect(isFree({ terms: [], label: { free: true } }, now)).toBe(true);
     expect(
       episodeSummary({ id: "1-2_s1_p3", episode: { number: 3 }, freeEndAt: 1_800_000_000 }),
     ).toMatchObject({ programId: "1-2_s1_p3", number: 3, freeEndAt: "2027-01-15T08:00:00.000Z" });
@@ -341,12 +342,83 @@ describe("MCP tools", () => {
       await client.close();
     }
 
-    fake.loginStatus = 400;
+    // A 5xx does not spend the password; a 4xx does.
+    fake.accountStatus = 200;
+    fake.loginStatus = 503;
     const wrong = await connect({ ABEMA_USER_ID: "owner", ABEMA_ONE_TIME_PASSWORD: "654321" });
     try {
+      expect((await wrong.call("get_mylist")).data).toEqual({
+        error: { code: "login_unavailable" },
+      });
+      fake.loginStatus = 400;
       expect((await wrong.call("get_mylist")).data).toEqual({ error: { code: "login_failed" } });
+      expect((await wrong.call("get_mylist")).data).toEqual({
+        error: { code: "login_password_used" },
+      });
+      fake.loginStatus = 200;
+      expect((await wrong.call("get_mylist")).data).toEqual({
+        error: { code: "login_password_used" },
+      });
     } finally {
       await wrong.client.close();
     }
+  });
+
+  it("shares one request budget across a JSON-RPC batch", async () => {
+    const fake = fakeAbema();
+    const ids = Array.from({ length: REQUEST_BUDGET }, (_, index) => `8-${index}`);
+    const call = (id: number) => ({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name: "get_series", arguments: { seriesIds: ids } },
+    });
+    const initialize = await handleMcp(
+      new Request("https://abema-check.takuk.me/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 0,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "t", version: "1" },
+          },
+        }),
+      }),
+      env,
+      "user:synthetic-owner",
+    );
+    const protocol = initialize.headers.get("mcp-protocol-version") ?? "2025-06-18";
+    const before = fake.requests.length;
+    const response = await handleMcp(
+      new Request("https://abema-check.takuk.me/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": protocol,
+        },
+        body: JSON.stringify([call(1), call(2)]),
+      }),
+      env,
+      "user:synthetic-owner",
+    );
+    // The legacy batch path answers over SSE: one `data:` line per message or batch.
+    const replies = (await response.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .flatMap((line) => JSON.parse(line.slice(5)) as { id: number } | { id: number }[]);
+    expect(replies.map((reply) => reply.id).sort()).toEqual([1, 2]);
+    const abemaRequests = fake.requests
+      .slice(before)
+      .filter((request) => request.includes("/v1/video/series/"));
+    expect(abemaRequests.length).toBeLessThanOrEqual(REQUEST_BUDGET);
+    expect(abemaRequests.length).toBeGreaterThan(REQUEST_BUDGET / 2);
   });
 });

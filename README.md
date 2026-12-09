@@ -19,11 +19,13 @@ HTTP, stateless, JSON responses) behind Cloudflare Access. It has no
 | `get_mylist` | none | series IDs in the owner's My List | one |
 | `get_viewing_history` | `next` (optional) | 20 entries, newest first, with position, duration, `completed`, and `next` | one |
 
-`search_series` and `get_series` take many titles or IDs per call. One call
-sends at most 40 requests to ABEMA (`REQUEST_BUDGET` in
-[`src/mcp.ts`](src/mcp.ts)), within the 50 subrequests that Workers Free allows
-per invocation, and at most four at a time. What does not fit comes back in
-`notSearched` or `notRead`, for the next call.
+`search_series` and `get_series` take many titles or IDs per call. One HTTP
+request to the Worker sends at most 40 requests to ABEMA (`REQUEST_BUDGET` in
+[`src/mcp.ts`](src/mcp.ts)), shared by every tool call in it including a
+JSON-RPC batch, within the 50 subrequests that Workers Free allows per
+invocation, and at most four at a time. What does not fit comes back in
+`notSearched` or `notRead`, for the next call. A series whose episode list runs
+out of budget part way comes back with `complete: false`.
 
 An episode is free when it has a term with `onDemandType` 3 that covers the
 current time, or, without terms, when its `label.free` is true. Premium-only
@@ -68,17 +70,22 @@ management page issues for signing in on another device
 2. In the Cloudflare dashboard, open the `abema-check` Worker, then
    Settings → Variables and Secrets, and add the secrets `ABEMA_USER_ID` and
    `ABEMA_ONE_TIME_PASSWORD`. Adding a secret deploys a new version.
-3. The next account tool call logs in. Each one-time password is tried once.
+3. The next account tool call logs in. Each one-time password is spent once
+   ABEMA answers the login with a 4xx; a 5xx or network error leaves it for
+   the next call.
 
-Account tools answer these errors; each needs a new one-time password (step 1
-and 2):
+Account tools answer these errors. All but `login_unavailable` need a new
+one-time password (steps 1 and 2):
 
 | Code | Meaning |
 | --- | --- |
 | `login_not_configured` | the secrets are not set |
+| `login_unavailable` | ABEMA could not be reached for the login; try again later |
 | `login_failed` | ABEMA refused the one-time password |
-| `login_expired` | ABEMA rejected the stored token, which is now deleted |
-| `login_password_used` | the secret holds a one-time password already tried |
+| `login_expired` | ABEMA answered 401 with the stored token, which is now deleted |
+| `login_password_used` | the secret holds a one-time password already spent |
+
+A 403 keeps the stored token, since ABEMA's region block also answers 403.
 
 ## Access
 

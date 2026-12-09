@@ -46,6 +46,13 @@ export class Session extends DurableObject<Env> {
     return true;
   }
 
+  /** Undoes claimPassword when ABEMA could not be asked, so the password can be tried again. */
+  releasePassword(sha256: string): void {
+    if (this.#get("account:used-password-sha256") === sha256) {
+      this.ctx.storage.kv.delete("account:used-password-sha256");
+    }
+  }
+
   saveAccountToken(token: string): void {
     this.ctx.storage.kv.put("account:token", token);
   }

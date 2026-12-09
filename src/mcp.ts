@@ -5,6 +5,7 @@ import {
   AbemaClient,
   AbemaError,
   BudgetExceeded,
+  Limiter,
   ON_DEMAND_FREE,
   seriesIdOf,
   type Program,
@@ -12,8 +13,10 @@ import {
 import { accountToken, deviceToken, forgetAccountToken } from "./tokens.ts";
 
 /**
- * Requests to ABEMA per tool call. Workers Free allows 50 subrequests per
- * invocation, and the session object and Access key fetch use a few.
+ * Requests to ABEMA per HTTP request, shared by every tool call in it (a
+ * JSON-RPC batch included). Workers Free allows 50 subrequests per invocation;
+ * the session object, device registration, login and Access key fetch use the
+ * rest.
  */
 export const REQUEST_BUDGET = 40;
 /** Requests in flight at once, to keep the load on ABEMA small. */
@@ -62,7 +65,7 @@ const toolResult = (data: unknown, isError = false): CallToolResult => ({
 const iso = (seconds: number | undefined): string | null =>
   seconds ? new Date(seconds * 1000).toISOString() : null;
 
-/** Runs `task` over `items` with at most CONCURRENCY in flight, keeping order. */
+/** Runs `task` over `items`, at most CONCURRENCY at a time, keeping order. */
 async function mapLimited<T, R>(items: T[], task: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   let next = 0;
@@ -90,12 +93,14 @@ export const isFree = (
   program: Pick<Program, "label" | "terms">,
   now = Date.now() / 1000,
 ): boolean =>
-  program.terms?.some(
-    (term) =>
-      term.onDemandType === ON_DEMAND_FREE &&
-      (term.startAt ?? 0) <= now &&
-      (term.endAt ?? Number.POSITIVE_INFINITY) > now,
-  ) ?? program.label?.free === true;
+  program.terms?.length
+    ? program.terms.some(
+        (term) =>
+          term.onDemandType === ON_DEMAND_FREE &&
+          (term.startAt ?? 0) <= now &&
+          (term.endAt ?? Number.POSITIVE_INFINITY) > now,
+      )
+    : program.label?.free === true;
 
 export const episodeSummary = (program: Program) => ({
   programId: program.id,
@@ -117,6 +122,17 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
   );
   const log = (event: string, fields: Record<string, unknown> = {}): void =>
     console.log(JSON.stringify({ event, principal, ...fields }));
+  // One server is built per HTTP request, so every tool call in it shares this.
+  const limiter = new Limiter(REQUEST_BUDGET, CONCURRENCY);
+
+  /** A client with the anonymous device token, or an error result. */
+  const deviceClient = async (): Promise<AbemaClient | CallToolResult> => {
+    try {
+      return new AbemaClient(await deviceToken(env), limiter);
+    } catch (error) {
+      return toolResult({ error: { code: errorCode(error) } }, true);
+    }
+  };
 
   /** Runs an account tool, forgetting the token when ABEMA rejects it. */
   const withAccount = async (
@@ -129,11 +145,12 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
       return toolResult({ error: { code: login.problem } }, true);
     }
     try {
-      const data = await run(new AbemaClient(login.token, REQUEST_BUDGET));
+      const data = await run(new AbemaClient(login.token, limiter));
       log(event, { outcome: "ok" });
       return toolResult(data);
     } catch (error) {
-      if (error instanceof AbemaError && (error.status === 401 || error.status === 403)) {
+      // Only 401: a 403 can be ABEMA's region block, and the token may still be valid.
+      if (error instanceof AbemaError && error.status === 401) {
         await forgetAccountToken(env, login.token);
         log(event, { outcome: "login_expired" });
         return toolResult({ error: { code: "login_expired" } }, true);
@@ -158,7 +175,10 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
     },
     async (args) => {
       const input = v.parse(searchInput, args);
-      const client = new AbemaClient(await deviceToken(env), REQUEST_BUDGET);
+      const client = await deviceClient();
+      if (!(client instanceof AbemaClient)) {
+        return client;
+      }
       const results = await mapLimited(input.queries, async (query) => {
         try {
           return { query, hits: await client.search(query, input.limit) };
@@ -182,7 +202,7 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
     "get_series",
     {
       description:
-        "Read series by ID (such as 173-10 from abema.tv/video/title/173-10), several per call. Returns the title, seasons and episodes with whether each is free to watch now and when that ends. `episodes`: free (default, only free episodes plus counts), all, or none (series only, one request each). Series beyond the request budget come back in `notRead`; call again with those.",
+        "Read series by ID (such as 173-10 from abema.tv/video/title/173-10), several per call. Returns the title, seasons and episodes with whether each is free to watch now and when that ends. `episodes`: free (default, only free episodes plus counts), all, or none (series only, one request each). Series beyond the request budget come back in `notRead`; call again with those. `complete: false` means the budget ran out inside that series; very long series may never complete.",
       inputSchema: bridge(seriesInput),
       annotations: {
         readOnlyHint: true,
@@ -193,7 +213,10 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
     },
     async (args) => {
       const input = v.parse(seriesInput, args);
-      const client = new AbemaClient(await deviceToken(env), REQUEST_BUDGET);
+      const client = await deviceClient();
+      if (!(client instanceof AbemaClient)) {
+        return client;
+      }
       const results = await mapLimited(input.seriesIds, async (seriesId) => {
         try {
           const series = await client.series(seriesId);
@@ -207,10 +230,13 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
           if (input.episodes === "none") {
             return summary;
           }
-          const episodes = (await client.programs(series)).map(episodeSummary);
+          const { programs, complete } = await client.programs(series);
+          const episodes = programs.map(episodeSummary);
           const free = episodes.filter((episode) => episode.free);
           return {
             ...summary,
+            // false when the request budget ran out part way; counts cover what was read.
+            complete,
             episodeCount: episodes.length,
             freeCount: free.length,
             episodes: input.episodes === "all" ? episodes : free,
@@ -235,7 +261,7 @@ export function createAbemaMcpServer(env: Env, principal: string): McpServer {
     "get_mylist",
     {
       description:
-        "List the series in the owner's ABEMA My List (series IDs only; pass them to get_series). Needs the owner's login; `login_*` errors mean the owner must issue a new one-time password.",
+        "List the series in the owner's ABEMA My List (series IDs only; pass them to get_series). Needs the owner's login; `login_unavailable` is temporary, and the other `login_*` errors mean the owner must issue a new one-time password.",
       inputSchema: bridge(mylistInput),
       annotations: {
         readOnlyHint: true,
