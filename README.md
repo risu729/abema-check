@@ -1,88 +1,103 @@
 # ABEMA Check
 
-Collects what the owner's anime records need from ABEMA: which episodes are free
-and until when, the owner's my list, and recent viewing history. A Cloudflare
-Worker stores the result as one JSON report in Workers KV. The owner's agent
-reads it three times a day, updates the records in the owner's notes repository
-and tells the owner about free periods that end soon. This Worker never writes
-anywhere else.
+An unofficial, read-only MCP server for ABEMA. It answers each tool call by
+calling the endpoints that the ABEMA web player uses, so the owner's agent can
+see which episodes are free and until when, the owner's My List and viewing
+history. It keeps no report and runs no schedule; the agent decides what to
+record.
 
-## Behavior
+One Cloudflare Worker serves `https://abema-check.takuk.me/mcp` (MCP Streamable
+HTTP, stateless, JSON responses) behind Cloudflare Access. It has no
+`workers.dev` URL, preview URL or other path.
 
-A cron trigger runs at 07:00, 13:00 and 18:00 JST (`0 22,4,9 * * *` UTC).
+## Tools
 
-1. It checks the location with `GET https://api.abema.io/v1/ip/check?device=android`
-   and stops when ABEMA does not allow it. ABEMA serves Japan only.
-2. It registers one anonymous device on first use (`POST /v1/users`) and keeps
-   the device token in KV. That token does not expire (`exp` 2147483647).
-3. With an account token in KV it reads the my list
-   (`GET https://api.p-c3-e.abema-tv.com/v1/mylist`) and the viewing history of
-   the last 60 days (`GET https://api.p-c3-e.abema-tv.com/v1/video/viewing/histories`,
-   20 per page, `?next=` from `paging.next`). Each history entry has `completed`,
-   so a partly watched episode is told apart from a finished one.
-4. For every series in the my list, in that history, or in the KV key
-   `series:extra` (a JSON array of series IDs that the agent maintains), it reads
-   the series (`GET https://api.abema.io/v1/video/series/{id}`) and its programs
-   one season at a time (`GET .../programs?seriesVersion=&offset=&order=seq&limit=40&seasonId=`;
-   without `seasonId` only the first season is returned).
-5. It stores the report under `report:latest`.
+| Tool | Input | Returns | ABEMA requests |
+| --- | --- | --- | --- |
+| `search_series` | `queries` (titles), `limit` (1–20, default 5) | per query: series ID, title, `label` (`free` = every episode free, `someFree`), badges such as 全話無料 | one per query |
+| `get_series` | `seriesIds`, `episodes` (`free` default, `all`, `none`) | title, seasons, episode count, free count, episodes with `free`, `freeEndAt`, `endAt` | one, plus one per season and 40 episodes |
+| `get_mylist` | none | series IDs in the owner's My List | one |
+| `get_viewing_history` | `next` (optional) | 20 entries, newest first, with position, duration, `completed`, and `next` | one |
 
-An episode is free when its `label.free` is true or it has a term with
-`onDemandType` 3; that term's `endAt` is when the free period ends. Premium-only
+`search_series` and `get_series` take many titles or IDs per call. One call
+sends at most 40 requests to ABEMA (`REQUEST_BUDGET` in
+[`src/mcp.ts`](src/mcp.ts)), within the 50 subrequests that Workers Free allows
+per invocation, and at most four at a time. What does not fit comes back in
+`notSearched` or `notRead`, for the next call.
+
+An episode is free when it has a term with `onDemandType` 3 that covers the
+current time, or, without terms, when its `label.free` is true. Premium-only
 episodes have `onDemandType` 1. These values were compared with the episode
-pages on 2026-12-09.
+pages on 2026-12-09. A viewing history entry means the episode was opened, not
+that it was finished.
 
-### Running in Japan
+## Running in Japan
 
-The Worker sets `placement.region` to `aws:ap-northeast-1`, so its fetch handler
-runs in the Cloudflare data center closest to AWS Tokyo and ABEMA sees a
-Japanese address. Placement moves only fetch handlers
+ABEMA serves Japan only. The Worker sets `placement.region` to
+`aws:ap-northeast-1`, so its fetch handler runs in the Cloudflare data center
+closest to AWS Tokyo; on 2026-12-09 that was NRT, and ABEMA's
+`GET https://api.abema.io/v1/ip/check?device=android` answered `JP`. Placement
+moves only fetch handlers
 ([Placement](https://developers.cloudflare.com/workers/configuration/placement/)),
-so the cron handler calls the Worker's own fetch handler through the `SELF`
-service binding. The Worker has no `workers.dev` URL, preview URL or route.
+so every ABEMA request is made from the fetch handler. The `Session` Durable
+Object only stores values and makes no request.
 
-## Report
+## Session
 
-`report:latest` holds a JSON object:
+The `Session` Durable Object (SQLite storage, one instance) keeps:
 
-| Field | Content |
-| --- | --- |
-| `generatedAt` | ISO time of the run |
-| `region` | `location` and `isAllowed` from the location check |
-| `login` | `ok`, `not-configured`, `failed`, `password-already-used` or `expired` |
-| `mylist` | series IDs in the my list |
-| `histories` | `programId`, `seriesId`, titles, `completed`, `positionSeconds`, `durationSeconds`, `lastViewedAt` |
-| `series` | `id`, `title`, `url`, `inMylist`, `freeBenefitTag` and `episodes` (`id`, `number`, `title`, `season`, `episodeGroupId`, `free`, `freeEndsAt`, `onDemandTypes`) |
-| `errors` | errors that did not stop the run |
+- the anonymous device: on first use the Worker registers a device
+  (`POST https://api.abema.io/v1/users`) and keeps its token, which does not
+  expire (`exp` 2147483647). `search_series` and `get_series` use it.
+- the account token for `get_mylist` and `get_viewing_history`, and the
+  SHA-256 of the last one-time password tried.
+
+A Durable Object rather than Workers KV, because KV is eventually consistent:
+a one-time password marked as used in one location could be tried again from
+another within a minute.
 
 ## Login
 
 The ABEMA account has no password: the web signs in with a code sent by email.
-The Worker signs in once with the user ID and one-time password that ABEMA's
-account management page issues for signing in on another device
-(`POST https://api.abema.io/v1/auth/oneTimePassword`), and keeps the account
-token in KV under `account:token`.
+The Worker signs in with the user ID and one-time password that ABEMA's account
+management page issues for signing in on another device
+(`POST https://api.abema.io/v1/auth/oneTimePassword`).
 
 1. On ABEMA, open the account management page and issue the ID and one-time
    password for another device.
 2. In the Cloudflare dashboard, open the `abema-check` Worker, then
    Settings → Variables and Secrets, and add the secrets `ABEMA_USER_ID` and
    `ABEMA_ONE_TIME_PASSWORD`. Adding a secret deploys a new version.
-3. The next run logs in. A one-time password is tried only once: the Worker
-   stores its SHA-256 and reports `password-already-used` afterwards, so a
-   failed or expired password needs a new one.
+3. The next account tool call logs in. Each one-time password is tried once.
 
-When ABEMA rejects the stored token, the Worker deletes it and reports
-`expired`; issue a new one-time password to log in again. Without a login the
-Worker still reports free availability for `series:extra`.
+Account tools answer these errors; each needs a new one-time password (step 1
+and 2):
+
+| Code | Meaning |
+| --- | --- |
+| `login_not_configured` | the secrets are not set |
+| `login_failed` | ABEMA refused the one-time password |
+| `login_expired` | ABEMA rejected the stored token, which is now deleted |
+| `login_password_used` | the secret holds a one-time password already tried |
+
+## Access
+
+Cloudflare Access covers the whole host with the owner policy, and the Worker
+verifies the Access JWT (`Cf-Access-Jwt-Assertion`: issuer, audience, RS256,
+`type: "app"`) against `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and the principal
+allowlist `ALLOWED_PRINCIPALS` (a JSON array such as `["user:<sub>"]`). Until
+those are set, `/mcp` answers 503. The Access application and the deploy token
+are managed in [risu729/infra](https://github.com/risu729/infra)
+(`docs/abema-check-activation.md`).
 
 ## Terms of use
 
 ABEMA publishes no API. Article 8(3) of the
 [terms of use](https://abema.tv/about/terms) forbids reverse engineering, and
 Article 8(2) allows ABEMA to suspend an account that breaks the terms. The owner
-accepted that risk on 2026-12-09 for these read-only requests. Keep the Worker
-read-only and to three runs a day.
+accepted that risk on 2026-12-09 for these read-only requests. Keep the server
+read-only, keep the request budget and concurrency limit, and call it only when
+the owner's agent needs the data.
 
 ## Sources
 
@@ -90,8 +105,9 @@ read-only and to three runs a day.
   and `_get_device_token`, and the one-time password login follows
   `_perform_login`, in yt-dlp 2026.12.6 `yt_dlp/extractor/abematv.py`
   ([PyPI](https://pypi.org/project/yt-dlp/2026.12.6/)).
-- The my list and viewing history endpoints and the `next` paging parameter
-  are the ones the ABEMA web app called on 2026-12-09.
+- The search (`GET https://api.p-c3-e.abema-tv.com/v1/search/modules`), My List
+  and viewing history endpoints and their parameters are the ones the ABEMA web
+  app called on 2026-12-09. Search works with the anonymous device token.
 
 ## Development
 

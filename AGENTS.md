@@ -1,9 +1,9 @@
 # Agent Instructions
 
-This repository is a Cloudflare Worker that collects ABEMA free availability, my
-list and viewing history for the owner's anime records. [README.md](README.md)
-describes its behavior, the ABEMA endpoints it uses and its setup; keep it
-accurate when behavior changes.
+This repository is a Cloudflare Worker that serves an unofficial, read-only MCP
+server for ABEMA: free availability, the owner's My List and viewing history,
+read live on each tool call. [README.md](README.md) describes its tools, the
+ABEMA endpoints it uses and its setup; keep it accurate when behavior changes.
 
 ## Language
 
@@ -50,15 +50,16 @@ run `bun install --frozen-lockfile` first and skip it while `bun.lock` and
 
 Merging to `main` deploys production when the change touches the Worker.
 [`worker-deploy.yml`](.github/workflows/worker-deploy.yml) runs on pushes to
-`main` that touch one of its `paths` (sources, scripts, Worker configuration,
+`main` that touch one of its `paths` (sources, Worker configuration,
 `tasks.toml`, `mise.toml`, `package.json`, `bun.lock` and the workflow itself;
 not `mise.lock`). It repeats the checks and tests, validates the build, and
-deploys. The KV namespace in [`cloudflare.config.ts`](cloudflare.config.ts) was
-created once through the Cloudflare API; deployments do not create it.
+deploys. The deployment creates the `Session` Durable Object class and attaches
+the Custom Domain `abema-check.takuk.me`.
 
-The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` are set by the
-owner in the Cloudflare dashboard, never in this repository or in GitHub. Do not
-declare them in `cloudflare.config.ts`; see [README.md](README.md#login).
+The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` and the Access
+variables `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ALLOWED_PRINCIPALS` are set by
+the owner in the Cloudflare dashboard, never in this repository or in GitHub.
+Do not declare them in `cloudflare.config.ts`; see [README.md](README.md#login).
 
 ## Change Workflow
 

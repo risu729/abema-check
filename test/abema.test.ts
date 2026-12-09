@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AbemaClient, generateApplicationKeySecret, seriesIdOf, type Series } from "../src/abema";
+import {
+  AbemaClient,
+  generateApplicationKeySecret,
+  seriesIdOf,
+  type Series,
+} from "../src/abema.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();

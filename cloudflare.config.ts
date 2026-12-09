@@ -1,36 +1,30 @@
-import { bindings, defineConfig, triggers } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
   worker: {
     name: "abema-check",
+    entrypoint,
     compatibilityDate: "2026-12-01",
-    entrypoint: "src/index.ts",
-    workersDev: false,
-    previewUrls: false,
-    // ABEMA serves Japan only. Run fetch handlers in the Cloudflare data center
-    // closest to AWS Tokyo; see src/index.ts for why the cron goes through SELF.
+    domains: ["abema-check.takuk.me"],
+    // ABEMA serves Japan only. Fetch handlers run in the Cloudflare data center
+    // closest to AWS Tokyo, which ABEMA's region check sees as JP (README.md).
     placement: {
       region: "aws:ap-northeast-1",
     },
-    observability: {
-      logs: {
-        enabled: true,
-      },
+    exports: {
+      Session: exports.durableObject({ storage: "sqlite" }),
     },
-    triggers: [
-      // 07:00, 13:00 and 18:00 JST, before the owner's agent reads the report
-      // at 07:13, 13:13 and 18:13 JST.
-      triggers.scheduled({
-        schedule: "0 22,4,9 * * *",
-      }),
-    ],
     env: {
-      STATE: bindings.kv({
-        id: "a8ffc61dbad34b478d7df10f0be86c50",
-      }),
-      SELF: bindings.worker({
-        worker: "abema-check",
-      }),
+      SESSION: bindings.durableObject({ worker: "abema-check", exportName: "Session" }),
+    },
+    // Equal to cf's default while domains are set. Kept explicit so that removing
+    // the domain can never expose workers.dev; only the Custom Domain may serve.
+    workersDev: false,
+    previewUrls: false,
+    observability: {
+      enabled: true,
+      headSamplingRate: 1,
     },
   },
 });

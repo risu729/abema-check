@@ -24,7 +24,7 @@ hide = true
 description = "Generate Cloudflare Worker runtime and binding types."
 
 ["worker:build"]
-run = ["bun run cf build --mode production", "bun scripts/verify-worker-config.mjs"]
+run = "bun run cf build --mode production"
 description = "Build the production Worker output for validation and deployment."
 
 ["worker:dry-run"]

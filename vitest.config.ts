@@ -5,9 +5,17 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: {
-        configPath: "./test/wrangler.jsonc",
+      config: "./cloudflare.config.ts",
+      remoteBindings: false,
+      miniflare: {
+        bindings: {
+          // Synthetic values only.
+          ACCESS_ISSUER: "https://synthetic.cloudflareaccess.com",
+          ACCESS_AUDIENCE: "synthetic-app",
+          ALLOWED_PRINCIPALS: JSON.stringify(["user:synthetic-owner"]),
+        },
       },
     }),
   ],
+  test: { include: ["test/**/*.test.ts"] },
 });

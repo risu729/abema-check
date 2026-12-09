@@ -123,11 +123,6 @@ export const loginWithOneTimePassword = async (
   return body.token;
 };
 
-export type RegionCheck = { isAllowed?: boolean; location?: string };
-
-export const checkRegion = (): Promise<RegionCheck> =>
-  requestJson<RegionCheck>(`${API_ORIGIN}/v1/ip/check?device=android`);
-
 export type Term = { onDemandType?: number; startAt?: number; endAt?: number };
 
 export type Program = {
@@ -152,6 +147,36 @@ export type Series = {
 
 export type MylistEntry = { contentId: string; contentType: string };
 
+/** `contentType` of a series in search results. */
+const CONTENT_TYPE_SERIES = 3;
+
+type SearchModule = {
+  items?: {
+    content?: {
+      results?: {
+        contentId?: string;
+        contentType?: number;
+        contentData?: {
+          videoSeries?: {
+            title?: string;
+            label?: Record<string, boolean>;
+            contentLabels?: { viewingTypeContentLabel?: { name?: string } }[];
+          };
+        };
+      }[];
+    };
+  };
+};
+
+export type SearchHit = {
+  seriesId: string;
+  title: string;
+  /** Such as `{ free: true }` (every episode free) or `{ someFree: true }`. */
+  label: Record<string, boolean>;
+  /** Badges such as 全話無料 or 最新話無料. */
+  contentLabels: string[];
+};
+
 export type History = {
   type?: number;
   sourceId: string;
@@ -166,19 +191,75 @@ export type HistoryVod = {
   seriesTitle?: string;
   seasonName?: string;
   duration?: number;
+  freeEndAt?: number;
+  terms?: Term[];
 };
+
+/** Thrown before a request that would exceed the client's request budget. */
+export class BudgetExceeded extends Error {
+  constructor() {
+    super("request budget exceeded");
+    this.name = "BudgetExceeded";
+  }
+}
 
 export class AbemaClient {
   readonly #token: string;
+  #left: number;
 
-  constructor(token: string) {
+  /**
+   * `budget` caps the requests this client sends, so that one tool call stays
+   * within the Workers subrequest limit (50 on Workers Free).
+   */
+  constructor(token: string, budget = Number.POSITIVE_INFINITY) {
     this.#token = token;
+    this.#left = budget;
+  }
+
+  get token(): string {
+    return this.#token;
   }
 
   private get<T>(origin: string, path: string): Promise<T> {
+    if (this.#left <= 0) {
+      return Promise.reject(new BudgetExceeded());
+    }
+    this.#left -= 1;
     return requestJson<T>(`${origin}${path}`, {
       headers: { ...browserHeaders, authorization: `bearer ${this.#token}` },
     });
+  }
+
+  /** Series that ABEMA's search finds for `query`, in its order. */
+  async search(query: string, limit: number): Promise<SearchHit[]> {
+    const params = new URLSearchParams({
+      query,
+      device: "WEB",
+      itemLimit: String(limit),
+      "featureVariations[common-search-feature]": "default",
+    });
+    const body = await this.get<{ modules?: SearchModule[] }>(
+      USER_API_ORIGIN,
+      `/v1/search/modules?${params}`,
+    );
+    const hits: SearchHit[] = [];
+    for (const module of body.modules ?? []) {
+      for (const result of module.items?.content?.results ?? []) {
+        const series = result.contentData?.videoSeries;
+        if (result.contentType !== CONTENT_TYPE_SERIES || !series || !result.contentId) {
+          continue;
+        }
+        hits.push({
+          seriesId: result.contentId,
+          title: series.title ?? "",
+          label: series.label ?? {},
+          contentLabels: (series.contentLabels ?? []).flatMap((label) =>
+            label.viewingTypeContentLabel?.name ? [label.viewingTypeContentLabel.name] : [],
+          ),
+        });
+      }
+    }
+    return hits.slice(0, limit);
   }
 
   series(seriesId: string): Promise<Series> {
@@ -222,34 +303,24 @@ export class AbemaClient {
     return body.mylist ?? [];
   }
 
-  /** Reads viewing history, newest first, until `since` (milliseconds) or `maxPages`. */
-  async histories(
-    since: number,
-    maxPages = 25,
-  ): Promise<{ histories: History[]; vods: HistoryVod[] }> {
-    const histories: History[] = [];
-    const vods: HistoryVod[] = [];
-    let next: string | undefined;
-    for (let page = 0; page < maxPages; page++) {
-      const query = next ? `?next=${encodeURIComponent(next)}` : "";
-      const body = await this.get<{
-        histories?: History[] | null;
-        dataSet?: { vods?: HistoryVod[] | null };
-        paging?: { next?: string };
-      }>(USER_API_ORIGIN, `/v1/video/viewing/histories${query}`);
-      const batch = body.histories ?? [];
-      histories.push(...batch);
-      vods.push(...(body.dataSet?.vods ?? []));
-      next = body.paging?.next;
-      const oldest = batch.at(-1)?.lastViewingAtMs ?? 0;
-      if (!next || batch.length === 0 || oldest < since) {
-        break;
-      }
-    }
-    return {
-      histories: histories.filter((history) => (history.lastViewingAtMs ?? 0) >= since),
-      vods,
+  /** One page (20 entries) of viewing history, newest first. */
+  async historyPage(
+    next?: string,
+  ): Promise<{ histories: History[]; vods: HistoryVod[]; next?: string }> {
+    const query = next ? `?next=${encodeURIComponent(next)}` : "";
+    const body = await this.get<{
+      histories?: History[] | null;
+      dataSet?: { vods?: HistoryVod[] | null };
+      paging?: { next?: string };
+    }>(USER_API_ORIGIN, `/v1/video/viewing/histories${query}`);
+    const page: { histories: History[]; vods: HistoryVod[]; next?: string } = {
+      histories: body.histories ?? [],
+      vods: body.dataSet?.vods ?? [],
     };
+    if (body.paging?.next) {
+      page.next = body.paging.next;
+    }
+    return page;
   }
 }
 
