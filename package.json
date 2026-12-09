@@ -12,7 +12,6 @@
     "wrangler": "4.171.1"
   },
   "dependencies": {
-    "@modelcontextprotocol/hono": "2.0.2",
     "@modelcontextprotocol/server": "2.5.0",
     "@valibot/to-json-schema": "1.8.1",
     "hono": "4.13.24",
