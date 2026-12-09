@@ -96,6 +96,10 @@ describe("episodes", () => {
   });
 });
 
+// Synthetic one-time passwords for the fake ABEMA below.
+const SYNTHETIC_OTP_1 = "synthetic-1";
+const SYNTHETIC_OTP_2 = "synthetic-2";
+
 type Fake = {
   requests: string[];
   loginStatus: number;
@@ -302,7 +306,7 @@ describe("MCP tools", () => {
 
     const { client, call } = await connect({
       ABEMA_USER_ID: "owner",
-      ABEMA_ONE_TIME_PASSWORD: "123456",
+      ABEMA_ONE_TIME_PASSWORD: SYNTHETIC_OTP_1,
     });
     try {
       expect((await call("get_mylist")).data).toEqual({
@@ -345,7 +349,10 @@ describe("MCP tools", () => {
     // A 5xx does not spend the password; a 4xx does.
     fake.accountStatus = 200;
     fake.loginStatus = 503;
-    const wrong = await connect({ ABEMA_USER_ID: "owner", ABEMA_ONE_TIME_PASSWORD: "654321" });
+    const wrong = await connect({
+      ABEMA_USER_ID: "owner",
+      ABEMA_ONE_TIME_PASSWORD: SYNTHETIC_OTP_2,
+    });
     try {
       expect((await wrong.call("get_mylist")).data).toEqual({
         error: { code: "login_unavailable" },
