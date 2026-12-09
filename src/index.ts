@@ -4,7 +4,7 @@ import { handleMcp } from "./mcp.ts";
 
 export { Session } from "./session.ts";
 
-export const HOST = "abema-check.takuk.me";
+export const HOST = "fuyugomori.takuk.me";
 
 const app = new Hono<{ Bindings: Env }>();
 

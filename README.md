@@ -1,4 +1,4 @@
-# ABEMA Check
+# fuyugomori
 
 An unofficial, read-only MCP server for ABEMA. It answers each tool call by
 calling the endpoints that the ABEMA web player uses, so the owner's agent can
@@ -6,7 +6,7 @@ see which episodes are free and until when, the owner's My List and viewing
 history. It keeps no report and runs no schedule; the agent decides what to
 record.
 
-One Cloudflare Worker serves `https://abema-check.takuk.me/mcp` (MCP Streamable
+One Cloudflare Worker serves `https://fuyugomori.takuk.me/mcp` (MCP Streamable
 HTTP, stateless, JSON responses) behind Cloudflare Access. It has no
 `workers.dev` URL, preview URL or other path.
 
@@ -67,7 +67,7 @@ management page issues for signing in on another device
 
 1. On ABEMA, open the account management page and issue the ID and one-time
    password for another device.
-2. In the Cloudflare dashboard, open the `abema-check` Worker, then
+2. In the Cloudflare dashboard, open the `fuyugomori` Worker, then
    Settings → Variables and Secrets, and add the secrets `ABEMA_USER_ID` and
    `ABEMA_ONE_TIME_PASSWORD`. Adding a secret deploys a new version.
 3. The next account tool call logs in. Each one-time password is spent once
@@ -95,7 +95,7 @@ verifies the Access JWT (`Cf-Access-Jwt-Assertion`: issuer, audience, RS256,
 allowlist `ALLOWED_PRINCIPALS` (a JSON array such as `["user:<sub>"]`). Until
 those are set, `/mcp` answers 503. The Access application and the deploy token
 are managed in [risu729/infra](https://github.com/risu729/infra)
-(`docs/abema-check-activation.md`).
+(`docs/fuyugomori-activation.md`).
 
 ## Terms of use
 

@@ -3,10 +3,10 @@ import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
   worker: {
-    name: "abema-check",
+    name: "fuyugomori",
     entrypoint,
     compatibilityDate: "2026-12-01",
-    domains: ["abema-check.takuk.me"],
+    domains: ["fuyugomori.takuk.me"],
     // ABEMA serves Japan only. Fetch handlers run in the Cloudflare data center
     // closest to AWS Tokyo, which ABEMA's region check sees as JP (README.md).
     placement: {
@@ -16,7 +16,7 @@ export default defineConfig({
       Session: exports.durableObject({ storage: "sqlite" }),
     },
     env: {
-      SESSION: bindings.durableObject({ worker: "abema-check", exportName: "Session" }),
+      SESSION: bindings.durableObject({ worker: "fuyugomori", exportName: "Session" }),
     },
     // Equal to cf's default while domains are set. Kept explicit so that removing
     // the domain can never expose workers.dev; only the Custom Domain may serve.

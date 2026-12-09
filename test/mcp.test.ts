@@ -23,7 +23,7 @@ async function keys() {
   return { verify: createLocalJWKSet({ keys: [jwk] }), sign };
 }
 const withToken = (token: string) =>
-  new Request("https://abema-check.takuk.me/mcp", {
+  new Request("https://fuyugomori.takuk.me/mcp", {
     method: "POST",
     headers: { "cf-access-jwt-assertion": token },
   });
@@ -60,17 +60,17 @@ describe("Access authentication", () => {
     const worker = exports.default;
     const status = async (url: string, init: RequestInit = {}) =>
       (await worker.fetch(new Request(url, init))).status;
-    expect(await status("https://abema-check.takuk.me/mcp", { method: "POST" })).toBe(401);
+    expect(await status("https://fuyugomori.takuk.me/mcp", { method: "POST" })).toBe(401);
     expect(
-      await status("https://abema-check.takuk.me/mcp", {
+      await status("https://fuyugomori.takuk.me/mcp", {
         method: "POST",
         headers: { origin: "https://evil.example.invalid" },
       }),
     ).toBe(403);
-    expect(await status("https://abema-check.takuk.me/mcp", { method: "PUT" })).toBe(405);
-    expect(await status("https://abema-check.takuk.me/")).toBe(404);
-    expect(await status("https://abema-check.example.invalid/mcp", { method: "POST" })).toBe(404);
-    const response = await worker.fetch(new Request("https://abema-check.takuk.me/"));
+    expect(await status("https://fuyugomori.takuk.me/mcp", { method: "PUT" })).toBe(405);
+    expect(await status("https://fuyugomori.takuk.me/")).toBe(404);
+    expect(await status("https://fuyugomori.example.invalid/mcp", { method: "POST" })).toBe(404);
+    const response = await worker.fetch(new Request("https://fuyugomori.takuk.me/"));
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: { code: "not_found" } });
   });
@@ -218,7 +218,7 @@ function fakeAbema(): Fake {
 
 async function connect(extra: Partial<Env> = {}) {
   const client = new Client({ name: "synthetic-agent", version: "1" });
-  const transport = new StreamableHTTPClientTransport(new URL("https://abema-check.takuk.me/mcp"), {
+  const transport = new StreamableHTTPClientTransport(new URL("https://fuyugomori.takuk.me/mcp"), {
     fetch: async (url, init) =>
       handleMcp(new Request(url, init), { ...env, ...extra }, "user:synthetic-owner"),
   });
@@ -381,7 +381,7 @@ describe("MCP tools", () => {
       params: { name: "get_series", arguments: { seriesIds: ids } },
     });
     const initialize = await handleMcp(
-      new Request("https://abema-check.takuk.me/mcp", {
+      new Request("https://fuyugomori.takuk.me/mcp", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -404,7 +404,7 @@ describe("MCP tools", () => {
     const protocol = initialize.headers.get("mcp-protocol-version") ?? "2025-06-18";
     const before = fake.requests.length;
     const response = await handleMcp(
-      new Request("https://abema-check.takuk.me/mcp", {
+      new Request("https://fuyugomori.takuk.me/mcp", {
         method: "POST",
         headers: {
           "content-type": "application/json",

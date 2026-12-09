@@ -54,7 +54,7 @@ Merging to `main` deploys production when the change touches the Worker.
 `tasks.toml`, `mise.toml`, `package.json`, `bun.lock` and the workflow itself;
 not `mise.lock`). It repeats the checks and tests, validates the build, and
 deploys. The deployment creates the `Session` Durable Object class and attaches
-the Custom Domain `abema-check.takuk.me`.
+the Custom Domain `fuyugomori.takuk.me`.
 
 The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` and the Access
 variables `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ALLOWED_PRINCIPALS` are set by

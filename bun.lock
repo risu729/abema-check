@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "abema-check",
+      "name": "fuyugomori",
       "dependencies": {
         "@modelcontextprotocol/server": "2.5.0",
         "@valibot/to-json-schema": "1.8.1",
