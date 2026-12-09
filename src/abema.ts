@@ -334,7 +334,8 @@ export class AbemaClient {
         }
       }
     } catch (error) {
-      if (error instanceof BudgetExceeded) {
+      // Nothing read: let the caller report the series as not read instead of empty.
+      if (error instanceof BudgetExceeded && programs.length > 0) {
         return { programs, complete: false };
       }
       throw error;

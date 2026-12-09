@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AbemaClient,
+  BudgetExceeded,
   Limiter,
   generateApplicationKeySecret,
   seriesIdOf,
@@ -67,6 +68,17 @@ describe("AbemaClient.programs", () => {
 
     expect(result.programs).toHaveLength(80);
     expect(result.complete).toBe(false);
+  });
+
+  it("throws when the budget runs out before any page", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ programs: [] }));
+    const series: Series = { id: "1-2", title: "Example", version: "7" };
+    const limiter = new Limiter(1, 4);
+    await limiter.run(async () => undefined);
+
+    await expect(new AbemaClient("token", limiter).programs(series)).rejects.toBeInstanceOf(
+      BudgetExceeded,
+    );
   });
 });
 

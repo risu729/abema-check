@@ -4,7 +4,8 @@ import { handleMcp } from "./mcp.ts";
 
 export { Session } from "./session.ts";
 
-export const HOST = "fuyugomori.takuk.me";
+// Not exported: workerd treats every named export of the entry module as an entrypoint.
+const HOST = "fuyugomori.takuk.me";
 
 const app = new Hono<{ Bindings: Env }>();
 

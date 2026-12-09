@@ -56,6 +56,14 @@ describe("Access authentication", () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 
+  it("exports only the handler and the Durable Object class", async () => {
+    // workerd treats every named export of the entry module as an entrypoint.
+    expect(Object.keys(await import("../src/index.ts")).toSorted()).toStrictEqual([
+      "Session",
+      "default",
+    ]);
+  });
+
   it("serves only /mcp on the Custom Domain, behind Access", async () => {
     const worker = exports.default;
     const status = async (url: string, init: RequestInit = {}) =>

@@ -7,8 +7,10 @@ history. It keeps no report and runs no schedule; the agent decides what to
 record.
 
 One Cloudflare Worker serves `https://fuyugomori.takuk.me/mcp` (MCP Streamable
-HTTP, stateless, JSON responses) behind Cloudflare Access. It has no
-`workers.dev` URL, preview URL or other path.
+HTTP, stateless) behind Cloudflare Access. It answers current-protocol requests
+with JSON and 2025-era requests with SSE when the client accepts it, as the MCP
+SDK's stateless fallback does. It has no `workers.dev` URL, preview URL or other
+path.
 
 ## Tools
 
