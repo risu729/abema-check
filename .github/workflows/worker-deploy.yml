@@ -1,0 +1,61 @@
+name: Worker Deploy
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/worker-deploy.yml"
+      - "bun.lock"
+      - "mise.toml"
+      - "package.json"
+      - "src/**"
+      - "scripts/**"
+      - "tasks.toml"
+      - "cloudflare.config.ts"
+      - "wrangler.config.ts"
+  workflow_dispatch:
+concurrency:
+  group: worker-production
+  cancel-in-progress: false
+permissions: {}
+defaults:
+  run:
+    shell: bash
+jobs:
+  deploy:
+    name: Deploy
+    environment: production
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # for checkout
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.5
+      - name: Run checks
+        run: mise run check --lint
+      - name: Run tests
+        run: mise run test
+      - name: Build Worker
+        run: mise run worker:build
+      - name: Validate Worker deployment
+        uses: risu729/wrangler-deploy-action@52b0bb0f6c0969897cb84b47f4d5ebc3650f2d0c # v4.0.1
+        with:
+          mode: dry-run
+          worker: abema-check
+          build-mode: production
+      - name: Deploy Worker
+        uses: risu729/wrangler-deploy-action@52b0bb0f6c0969897cb84b47f4d5ebc3650f2d0c # v4.0.1
+        with:
+          mode: production
+          worker: abema-check
+          build-mode: production
+          deploy-triggers: "true"
+          cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "abema-check",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.4",
+    "@risu729/tsconfigs": "3.0.1",
+    "cf": "1.0.0-rc.9",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.1"
+  }
+}
