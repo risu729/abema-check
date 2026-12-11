@@ -26,7 +26,20 @@ automatically (see [Dependencies](#dependencies)).
 | Build the production Worker | `mise run worker:build` |
 | Validate the build without uploading | `mise run worker:dry-run` |
 
-`check` and `test` first generate Worker types with `cf workers types`.
+`check` and `test` first generate Worker types with `cf workers types`. That
+task uses mise's task artifact cache: it hashes the Worker configuration,
+sources, dependency locks and tool configuration, skips the generation while
+they are unchanged, and restores `.cloudflare/types` when it is missing or
+edited. Run `mise run --force worker:generate-types` to regenerate the types
+explicitly. On Windows, mise memoizes content hashes by file size and
+modification time only; if an external tool replaces a source while preserving
+both, touch it before rerunning.
+
+The Lint and Test jobs in [`ci.yml`](.github/workflows/ci.yml) keep that cache
+between runs with mise-action's `cache_tasks`. Pushes to `main` save it and
+pull requests only restore it, so a pull request cannot write outputs that
+later runs reuse. Worker Deploy does not enable it, so a production deploy
+never restores task outputs.
 
 ### Dependencies
 
@@ -43,8 +56,9 @@ run `bun install --frozen-lockfile` first and skip it while `bun.lock` and
   explicitly only when no earlier `mise run` or `mise exec` in the same job has
   installed the dependencies: before a step that needs `node_modules` without
   going through mise, or before a step that runs with `--no-deps`.
-- `[deps]` is experimental in mise, so `experimental = true` stays in
-  `[settings]` while the repository uses it.
+- `[deps]` and the task artifact cache on `worker:generate-types` are
+  experimental in mise, so `experimental = true` stays in `[settings]` while the
+  repository uses either; without it, the cached task fails.
 
 The npm tools in `mise.toml`, such as `oxfmt`, are not `package.json`
 dependencies. mise installs them with its built-in aube, the default
