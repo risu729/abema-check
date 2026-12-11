@@ -1,0 +1,32 @@
+# ref: https://mise.jdx.dev/tasks/
+#:schema https://mise.jdx.dev/schema/mise-task.json
+
+[check]
+depends = ["worker:generate-types"]
+usage = '''
+flag "--lint" help="Run hk check instead of fix"
+'''
+run = """
+hk \
+  {% if usage.lint %}check{% else %}fix{% endif %} \
+  --all --no-progress --no-fail-fast
+"""
+description = "Run hk linters and formatters."
+
+[test]
+depends = ["worker:generate-types"]
+run = "bun run vitest run"
+description = "Run unit tests."
+
+["worker:generate-types"]
+run = "bun run cf workers types --mode production"
+hide = true
+description = "Generate Cloudflare Worker runtime and binding types."
+
+["worker:build"]
+run = "bun run cf build --mode production"
+description = "Build the production Worker output for validation and deployment."
+
+["worker:dry-run"]
+run = "bun run cf workers versions create --prebuilt --mode production --worker fuyugomori --dry-run"
+description = "Validate the prebuilt Worker without uploading or changing production."
