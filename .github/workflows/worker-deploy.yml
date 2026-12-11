@@ -13,6 +13,11 @@ on:
       - "cloudflare.config.ts"
       - "wrangler.config.ts"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Overwrite a Worker last changed through the API or dashboard (cf deploy --force)
+        type: boolean
+        default: false
 concurrency:
   group: worker-production
   cancel-in-progress: false
@@ -49,7 +54,17 @@ jobs:
           mode: dry-run
           worker: fuyugomori
           build-mode: production
+      # cf versions upload always refuses a Worker last changed through the API or
+      # dashboard, such as the placeholder that infra creates. Run once with force.
+      - name: Force deploy Worker
+        if: ${{ inputs.force }}
+        run: bun run cf deploy --prebuilt --mode production --worker fuyugomori --force
+        env:
+          CI: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Deploy Worker
+        if: ${{ !inputs.force }}
         uses: risu729/wrangler-deploy-action@52b0bb0f6c0969897cb84b47f4d5ebc3650f2d0c # v4.0.1
         with:
           mode: production
