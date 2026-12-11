@@ -63,6 +63,21 @@ jobs:
           CI: "true"
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # Upload only the login secrets set in the production environment, so that
+      # an unset one keeps the Worker's current value.
+      - name: Collect Worker secrets
+        id: secrets
+        if: ${{ !inputs.force }}
+        run: |
+          json="$(jq --null-input --compact-output \
+            --arg user "${ABEMA_USER_ID}" --arg password "${ABEMA_ONE_TIME_PASSWORD}" \
+            '{ABEMA_USER_ID: $user, ABEMA_ONE_TIME_PASSWORD: $password}
+             | with_entries(select(.value != ""))')"
+          if [[ ${json} == "{}" ]]; then json=""; fi
+          echo "json=${json}" >>"${GITHUB_OUTPUT}"
+        env:
+          ABEMA_USER_ID: ${{ secrets.ABEMA_USER_ID }}
+          ABEMA_ONE_TIME_PASSWORD: ${{ secrets.ABEMA_ONE_TIME_PASSWORD }}
       - name: Deploy Worker
         if: ${{ !inputs.force }}
         uses: risu729/wrangler-deploy-action@52b0bb0f6c0969897cb84b47f4d5ebc3650f2d0c # v4.0.1
@@ -73,3 +88,4 @@ jobs:
           deploy-triggers: "true"
           cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          secrets-json: ${{ steps.secrets.outputs.json }}
