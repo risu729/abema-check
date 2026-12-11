@@ -62,10 +62,13 @@ secret added in the dashboard. The deploy then fails with "Aborting the upload
 operation because of conflicts". Run the workflow by hand with `force` checked;
 it runs `cf deploy --force` once, and later pushes deploy normally again.
 
-The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` and the Access
-variables `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ALLOWED_PRINCIPALS` are set by
-the owner in the Cloudflare dashboard, never in this repository or in GitHub.
-Do not declare them in `cloudflare.config.ts`; see [README.md](README.md#login).
+The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` are GitHub
+secrets of the `production` environment, which the deploy uploads with each
+version (only those that are set). The Access variables `ACCESS_ISSUER`,
+`ACCESS_AUDIENCE` and `ALLOWED_PRINCIPALS` are already on the Worker and are
+kept. Never put any of them in this repository, and do not change Worker
+settings or secrets in the Cloudflare dashboard. Do not declare them in
+`cloudflare.config.ts`; see [README.md](README.md#login).
 
 ## Change Workflow
 
