@@ -57,7 +57,7 @@ jobs:
       # cf versions upload always refuses a Worker last changed through the API or
       # dashboard, such as the placeholder that infra creates. Run once with force.
       - name: Force deploy Worker
-        if: inputs.force
+        if: ${{ inputs.force }}
         run: bun run cf deploy --prebuilt --mode production --worker fuyugomori --force
         env:
           CI: "true"
