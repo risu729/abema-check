@@ -56,6 +56,12 @@ not `mise.lock`). It repeats the checks and tests, validates the build, and
 deploys. The deployment creates the `Session` Durable Object class and attaches
 the Custom Domain `fuyugomori.takuk.me`.
 
+`cf versions upload` always refuses a Worker whose last change came through
+the API or the dashboard: the placeholder that infra creates, a rename, or a
+secret added in the dashboard. The deploy then fails with "Aborting the upload
+operation because of conflicts". Run the workflow by hand with `force` checked;
+it runs `cf deploy --force` once, and later pushes deploy normally again.
+
 The login secrets `ABEMA_USER_ID` and `ABEMA_ONE_TIME_PASSWORD` and the Access
 variables `ACCESS_ISSUER`, `ACCESS_AUDIENCE` and `ALLOWED_PRINCIPALS` are set by
 the owner in the Cloudflare dashboard, never in this repository or in GitHub.
