@@ -46,6 +46,12 @@ run `bun install --frozen-lockfile` first and skip it while `bun.lock` and
 - `[deps]` is experimental in mise, so `experimental = true` stays in
   `[settings]` while the repository uses it.
 
+The npm tools in `mise.toml`, such as `oxfmt`, are not `package.json`
+dependencies. mise installs them with its built-in aube, the default
+`npm.package_manager`, because only aube verifies the npm provenance that
+`mise.lock` records for them. Their dependency locks live in `.mise/locks/`;
+commit them together with `mise.lock`.
+
 ## Deployment
 
 Merging to `main` deploys production when the change touches the Worker.
