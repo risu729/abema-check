@@ -1,21 +1,23 @@
 name: Worker Deploy
-on:
+"on":
   push:
     branches:
       - main
     paths:
-      - ".github/workflows/worker-deploy.yml"
-      - "bun.lock"
-      - "mise.toml"
-      - "package.json"
-      - "src/**"
-      - "tasks.toml"
-      - "cloudflare.config.ts"
-      - "wrangler.config.ts"
+      - .github/workflows/worker-deploy.yml
+      - bun.lock
+      - mise.toml
+      - package.json
+      - src/**
+      - tasks.toml
+      - cloudflare.config.ts
+      - wrangler.config.ts
   workflow_dispatch:
     inputs:
       force:
-        description: Overwrite a Worker last changed through the API or dashboard (cf deploy --force)
+        description: >-
+          Overwrite a Worker last changed through the API or dashboard
+          (cf deploy --force)
         type: boolean
         default: false
 concurrency:
@@ -68,7 +70,7 @@ jobs:
       - name: Collect Worker secrets
         id: secrets
         if: ${{ !inputs.force }}
-        run: |
+        run: |-
           json="$(jq --null-input --compact-output \
             --arg user "${ABEMA_USER_ID}" --arg password "${ABEMA_ONE_TIME_PASSWORD}" \
             '{ABEMA_USER_ID: $user, ABEMA_ONE_TIME_PASSWORD: $password}
