@@ -67,17 +67,20 @@ The Worker signs in with the user ID and one-time password that ABEMA's account
 management page issues for signing in on another device
 (`POST https://api.abema.io/v1/auth/oneTimePassword`).
 
-1. Choose the one-time password (ABEMA takes any string) and keep it in the
-   password manager. The user ID is on ABEMA's account management page.
+1. Choose the one-time password (ABEMA takes a string of 6 to 10 characters)
+   and keep it in the password manager. The user ID is on ABEMA's account
+   management page.
 2. In GitHub, set the `production` environment secrets `ABEMA_USER_ID` and
    `ABEMA_ONE_TIME_PASSWORD`. Do not add them in the Cloudflare dashboard: a
    dashboard change makes the next CI deploy fail (see
    [AGENTS.md](AGENTS.md#deployment)).
-3. On ABEMA, open the account management page, choose "issue a one-time
-   password" and enter the same string. It is valid for 10 minutes.
-4. Run the `Worker Deploy` workflow by hand. It uploads the secrets with the new
-   version; an unset secret keeps the Worker's current value.
-5. Within the 10 minutes, the next account tool call logs in. Each one-time password is spent once
+3. Run the `Worker Deploy` workflow by hand and wait for it to finish. It
+   uploads the secrets that are set with the new version; an unset secret keeps
+   the Worker's current value.
+4. On ABEMA, open the account management page, choose to issue a one-time
+   password and enter the same string. It is valid for 10 minutes.
+5. Within those 10 minutes, call an account tool: it logs in and stores the
+   token in the `Session` Durable Object. Each one-time password is spent once
    ABEMA answers the login with a 4xx; a 5xx or network error leaves it for
    the next call.
 
