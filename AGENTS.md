@@ -123,7 +123,8 @@ settings or secrets in the Cloudflare dashboard. Do not declare them in
 - Branches of merged PRs are deleted automatically. Delete branches of closed or
   abandoned PRs and other stale branches you created; leave `renovate/*`
   branches to Renovate.
-- Do not merge a PR in another repository unless the owner says to.
+- Do not merge a PR in a repository outside the eight listed in
+  [Related Repositories](#related-repositories) unless the owner says to.
 - Merging to `main` can deploy production (see [Deployment](#deployment)).
 
 ## Configuration Defaults
@@ -208,15 +209,23 @@ Renovate updates the pin.
   `uses: risu729/wrangler-deploy-action@<release commit SHA> # v3.0.3`, and
   Renovate updates the pin.
 
-This repository consumes all three shared configurations and calls
-wrangler-deploy-action, like
-[github-notification-cleanup](https://github.com/risu729/github-notification-cleanup),
-whose layout it follows. Before changing a shared repository, follow its
-AGENTS.md.
+[dotfiles](https://github.com/risu729/dotfiles),
+[github-notification-cleanup](https://github.com/risu729/github-notification-cleanup)
+and this repository consume all three shared configurations and call
+wrangler-deploy-action; this repository follows github-notification-cleanup's
+layout. [railnet](https://github.com/risu729/railnet) consumes the shared
+configurations and does not call wrangler-deploy-action yet.
+wrangler-deploy-action uses renovate-config and hk-config. The shared
+configuration repositories also consume each other: renovate-config uses
+hk-config and tsconfigs, tsconfigs uses renovate-config and hk-config, and
+hk-config uses renovate-config.
+
+The shared configuration repositories and wrangler-deploy-action also have
+consumers outside these eight. Before changing one, follow its AGENTS.md.
 
 ## Renovate Pull Requests
 
-Check open Renovate PRs in this repository every day.
+Check open Renovate PRs in all eight repositories listed above every day.
 
 Merge a Renovate PR by hand only when it is a major update, or a grouped PR
 containing one, that meets all of these conditions:
